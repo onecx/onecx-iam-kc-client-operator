@@ -32,6 +32,7 @@ public class KeycloakAdminService {
     public static final String MACHINE_TYPE = "machine";
 
     public static final String PROTOCOL_OPENID_CONNECT = "openid-connect";
+    private static final String CLIENT_SCOPE = "Client scope";
 
     @Inject
     Keycloak keycloak;
@@ -167,7 +168,7 @@ public class KeycloakAdminService {
 
         var names = new LinkedHashSet<>(clientRepresentation.getDefaultClientScopes());
         names.addAll(clientRepresentation.getOptionalClientScopes());
-        names.forEach(name -> requireName(name, "Client scope"));
+        names.forEach(name -> requireName(name, CLIENT_SCOPE));
 
         var kcScopesMap = scopeIds(realm);
         for (String name : names) {
@@ -203,39 +204,42 @@ public class KeycloakAdminService {
             if (config == null) {
                 throw new IllegalArgumentException("Client scope definition must not be null");
             }
-            requireName(config.getName(), "Client scope");
+            requireName(config.getName(), CLIENT_SCOPE);
             var scope = new ClientScopeRepresentation();
             scope.setName(config.getName());
             scope.setDescription(config.getDescription());
             scope.setProtocol(resolveValue(config.getProtocol(), PROTOCOL_OPENID_CONNECT));
             scope.setAttributes(config.getAttributes());
             if (config.getProtocolMappers() != null) {
-                var mappers = new ArrayList<ProtocolMapperRepresentation>();
-                var mapperNames = new HashSet<String>();
-                for (ProtocolMapperConfig mapperConfig : config.getProtocolMappers()) {
-                    if (mapperConfig == null) {
-                        throw new IllegalArgumentException(
-                                "Protocol mapper must not be null for client scope " + config.getName());
-                    }
-                    requireName(mapperConfig.getName(), "Protocol mapper");
-                    requireName(mapperConfig.getProtocolMapper(), "Protocol mapper provider");
-                    if (!mapperNames.add(mapperConfig.getName())) {
-                        throw new IllegalArgumentException("Duplicate protocol mapper " + mapperConfig.getName()
-                                + " in client scope " + config.getName());
-                    }
-                    var protocolMapper = new ProtocolMapperRepresentation();
-                    protocolMapper.setName(mapperConfig.getName());
-                    protocolMapper.setProtocol(resolveValue(mapperConfig.getProtocol(), scope.getProtocol()));
-                    protocolMapper.setProtocolMapper(mapperConfig.getProtocolMapper());
-                    protocolMapper.setConfig(mapperConfig.getConfig());
-                    mappers.add(protocolMapper);
-                }
-                scope.setProtocolMappers(mappers);
+                scope.setProtocolMappers(createProtocolMappers(config, scope.getProtocol()));
             }
             if (definitions.putIfAbsent(config.getName(), scope) != null) {
                 throw new IllegalArgumentException("Duplicate client scope definition " + config.getName());
             }
         }
+    }
+
+    private List<ProtocolMapperRepresentation> createProtocolMappers(ClientScopeConfig config, String scopeProtocol) {
+        var mappers = new ArrayList<ProtocolMapperRepresentation>();
+        var mapperNames = new HashSet<String>();
+        for (ProtocolMapperConfig mapperConfig : config.getProtocolMappers()) {
+            if (mapperConfig == null) {
+                throw new IllegalArgumentException("Protocol mapper must not be null for client scope " + config.getName());
+            }
+            requireName(mapperConfig.getName(), "Protocol mapper");
+            requireName(mapperConfig.getProtocolMapper(), "Protocol mapper provider");
+            if (!mapperNames.add(mapperConfig.getName())) {
+                throw new IllegalArgumentException("Duplicate protocol mapper " + mapperConfig.getName()
+                        + " in client scope " + config.getName());
+            }
+            var protocolMapper = new ProtocolMapperRepresentation();
+            protocolMapper.setName(mapperConfig.getName());
+            protocolMapper.setProtocol(resolveValue(mapperConfig.getProtocol(), scopeProtocol));
+            protocolMapper.setProtocolMapper(mapperConfig.getProtocolMapper());
+            protocolMapper.setConfig(mapperConfig.getConfig());
+            mappers.add(protocolMapper);
+        }
+        return mappers;
     }
 
     private void requireName(String value, String description) {
@@ -322,7 +326,7 @@ public class KeycloakAdminService {
                     if (definition == null) {
                         throw new IllegalArgumentException("Client scope definition must not be null");
                     }
-                    requireName(definition.getName(), "Client scope");
+                    requireName(definition.getName(), CLIENT_SCOPE);
                     result.add(definition.getName());
                 }
             }
