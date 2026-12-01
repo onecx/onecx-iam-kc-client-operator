@@ -106,6 +106,84 @@ class KeycloakClientControllerTest extends AbstractTest {
     }
 
     @Test
+    @Order(2)
+    void createClientWithScopeDefinitions() {
+        var clientId = "test-client-scope-definitions";
+        operator.start();
+
+        var defaultScope = new ClientScopeConfig();
+        defaultScope.setName("test-defined-default-scope");
+        defaultScope.setDescription("Default scope with mapper");
+        defaultScope.setAttributes(Map.of("include.in.token.scope", "true"));
+        var protocolMapper = new ProtocolMapperConfig();
+        protocolMapper.setName("application");
+        protocolMapper.setProtocolMapper("oidc-hardcoded-claim-mapper");
+        protocolMapper.setConfig(Map.of("claim.name", "application", "claim.value", "example",
+                "jsonType.label", "String", "access.token.claim", "true"));
+        defaultScope.setProtocolMappers(List.of(protocolMapper));
+
+        var optionalScope = new ClientScopeConfig();
+        optionalScope.setName("test-defined-optional-scope");
+        optionalScope.setDescription("Optional scope");
+
+        var config = new KCConfig();
+        config.setClientId(clientId);
+        config.setDefaultClientScopes(List.of("profile"));
+        config.setDefaultClientScopeDefinitions(List.of(defaultScope));
+        config.setOptionalClientScopes(List.of("email"));
+        config.setOptionalClientScopeDefinitions(List.of(optionalScope));
+        var spec = new KeycloakClientSpec();
+        spec.setType(KeycloakAdminService.UI_TYPE);
+        spec.setRealm(REALM_QUARKUS);
+        spec.setKcConfig(config);
+        var data = new KeycloakClient();
+        data.setMetadata(new ObjectMetaBuilder().withName(clientId).withNamespace(client.getNamespace()).build());
+        data.setSpec(spec);
+        client.resource(data).serverSideApply();
+
+        await().untilAsserted(() -> {
+            var stored = client.resource(data).get();
+            assertThat(stored.getStatus()).isNotNull();
+            assertThat(stored.getStatus().getStatus()).isEqualTo(KeycloakClientStatus.Status.CREATED);
+            assertThat(stored.getSpec().getKcConfig().getDefaultClientScopeDefinitions().get(0)
+                    .getProtocolMappers().get(0).getConfig()).containsEntry("claim.value", "example");
+        });
+
+        var scopes = keycloak.realm(REALM_QUARKUS).clientScopes().findAll();
+        var created = scopes.stream().filter(s -> defaultScope.getName().equals(s.getName())).findFirst().orElseThrow();
+        var createdOptional = scopes.stream().filter(s -> optionalScope.getName().equals(s.getName())).findFirst()
+                .orElseThrow();
+        assertThat(created.getProtocol()).isEqualTo("openid-connect");
+        assertThat(created.getDescription()).isEqualTo(defaultScope.getDescription());
+        var actualMappers = keycloak.realm(REALM_QUARKUS).clientScopes().get(created.getId())
+                .getProtocolMappers().getMappers();
+        assertThat(actualMappers).singleElement().satisfies(m -> {
+            assertThat(m.getName()).isEqualTo("application");
+            assertThat(m.getProtocol()).isEqualTo("openid-connect");
+            assertThat(m.getConfig()).containsEntry("claim.value", "example");
+        });
+        var clientRep = keycloak.realm(REALM_QUARKUS).clients().findByClientId(clientId).get(0);
+        var clientResource = keycloak.realm(REALM_QUARKUS).clients().get(clientRep.getId());
+        assertThat(clientResource.getDefaultClientScopes()).extracting(ClientScopeRepresentation::getId)
+                .contains(created.getId());
+        assertThat(clientResource.getOptionalClientScopes()).extracting(ClientScopeRepresentation::getId)
+                .contains(createdOptional.getId());
+        var token = keycloakClient.getAccessToken(USER_ALICE, clientId);
+        assertThat((String) resolveToken(token).getClaim("application")).isEqualTo("example");
+
+        defaultScope.setDescription("Changed definition must not update shared scope");
+        protocolMapper.setConfig(Map.of("claim.name", "application", "claim.value", "changed",
+                "jsonType.label", "String", "access.token.claim", "true"));
+        client.resource(data).serverSideApply();
+        await().untilAsserted(() -> assertThat(client.resource(data).get().getStatus().getStatus())
+                .isEqualTo(KeycloakClientStatus.Status.UPDATED));
+        assertThat(keycloak.realm(REALM_QUARKUS).clientScopes().get(created.getId()).toRepresentation().getDescription())
+                .isEqualTo("Default scope with mapper");
+        assertThat(keycloak.realm(REALM_QUARKUS).clientScopes().get(created.getId()).getProtocolMappers().getMappers())
+                .singleElement().satisfies(m -> assertThat(m.getConfig()).containsEntry("claim.value", "example"));
+    }
+
+    @Test
     @Order(3)
     void createUIClientAllOptionsFilled() {
         var clientId = "test-ui-client-all-ops";
