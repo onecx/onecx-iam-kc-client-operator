@@ -36,6 +36,8 @@ public class KCConfig {
 
     private List<String> defaultClientScopes;
     private List<String> optionalClientScopes;
+    private List<ClientScopeConfig> defaultClientScopeDefinitions;
+    private List<ClientScopeConfig> optionalClientScopeDefinitions;
 
     public String getClientId() {
         return clientId;
@@ -171,5 +173,21 @@ public class KCConfig {
 
     public void setOptionalClientScopes(List<String> optionalClientScopes) {
         this.optionalClientScopes = optionalClientScopes;
+    }
+
+    public List<ClientScopeConfig> getDefaultClientScopeDefinitions() {
+        return defaultClientScopeDefinitions;
+    }
+
+    public void setDefaultClientScopeDefinitions(List<ClientScopeConfig> defaultClientScopeDefinitions) {
+        this.defaultClientScopeDefinitions = defaultClientScopeDefinitions;
+    }
+
+    public List<ClientScopeConfig> getOptionalClientScopeDefinitions() {
+        return optionalClientScopeDefinitions;
+    }
+
+    public void setOptionalClientScopeDefinitions(List<ClientScopeConfig> optionalClientScopeDefinitions) {
+        this.optionalClientScopeDefinitions = optionalClientScopeDefinitions;
     }
 }
